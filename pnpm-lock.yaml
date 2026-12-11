@@ -195,8 +195,8 @@ importers:
         specifier: ^3.3.5
         version: 3.3.7(supports-color@8.1.1)
       '@n8n/eslint-plugin-community-nodes':
-        specifier: ^0.42.0
-        version: 0.42.0(eslint@10.16.0(supports-color@8.1.1))(n8n-workflow@3.3.0(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)(zod@3.25.76))(supports-color@8.1.1)(typescript@6.0.3)
+        specifier: ^1.0.0
+        version: 1.6.1(eslint@10.16.0(supports-color@8.1.1))(n8n-workflow@3.3.0(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)(zod@3.25.76))(supports-color@8.1.1)(typescript@6.0.3)
       '@types/jest':
         specifier: ^30.0.0
         version: 30.0.0
@@ -667,20 +667,20 @@ packages:
   '@marijn/find-cluster-break@1.0.4':
     resolution: {integrity: sha512-Wy0V7+SGUjnF9/TkiM1hKVDPj7jKXduPNboMVtHTA8dySMURWqfg/JZ9E2Sq8JgSJmkl7k7Qe9FLeMSrSraWmQ==}
 
-  '@n8n/constants@0.46.0':
-    resolution: {integrity: sha512-XlrL02jQib/ZkGLFuefNABtgUAKAbnYA2J92Am/vkluXz5EC5aNiMKbUXRU9OBAAXL2XWgom6H+mpcfURn83Ow==}
-
   '@n8n/constants@1.3.0':
     resolution: {integrity: sha512-7psvyK63CzfLFQyoW3Fy92lHtJCzH4wq3JKJk2qY6mZW5B5607G8StF0L9llcPyenWirwUUscNarX/6ae1HMSw==}
+
+  '@n8n/constants@1.5.0':
+    resolution: {integrity: sha512-Rm0VKtTxGJw++cKnMbdlVwUqqYH12no1E3PHBGITTywlcM5V5lb9pzSOw4qFa3ESwx71eHHf3e42CvSWQkL0eA==}
 
   '@n8n/errors@1.3.0':
     resolution: {integrity: sha512-CVLVTiRw+GDMHkf5ut6w/srX9g1/9W6R6QP8zW9zW0ptvY7RqEBIrJmxgYzTkFlfJWauye6PWhJmHtORfCgP1g==}
 
-  '@n8n/eslint-plugin-community-nodes@0.42.0':
-    resolution: {integrity: sha512-6YEcl2vK2tNFS0hWznZZnSm05H0IvqJO2Ukt9g58P6AlWRPLnenjQcTJPOfzaAx91Jsdu5wAQRR29Dq/SOPvQw==}
+  '@n8n/eslint-plugin-community-nodes@1.6.1':
+    resolution: {integrity: sha512-eFD/jmZ7bMsvSU0REdlK0uhYd+rqfZtMwlPFNgRGWHhz+9DEWvpPjEVTzIXKql4spFqiHiUConVzwhTepgDI2g==}
     peerDependencies:
       eslint: 9.29.0
-      n8n-workflow: ^2.36.0
+      n8n-workflow: ^2.36.0 || ^3.0.0
 
   '@n8n/expression-runtime@1.3.0':
     resolution: {integrity: sha512-o+izqvg2NWoUr+p20e/6094J9FmH/CRoq4hqC2tEYbiYNoQu4NuznJK7LTcs8d8z2tDdpsw56PhfaRYkAoGyWg==}
@@ -688,11 +688,11 @@ packages:
   '@n8n/tournament@2.3.0':
     resolution: {integrity: sha512-5yn2MUNWybK0T9Xsx848ntdj/RoHO19/XrrBkJG0dfSO441h4EIzjdIJIWS9cZguJbLorxHhewZM45XbDBaXYQ==}
 
-  '@n8n/utils@1.57.0':
-    resolution: {integrity: sha512-GwJ1pjQHxzfOBzQUiPesQsjSUD8JemKT7JKkp657s8WPqpcy5gIwpJtQZxkuk1XIkvc99+zYL0ohqsgn8k34VQ==}
-
   '@n8n/utils@2.3.0':
     resolution: {integrity: sha512-QKqjwqqmAxtEBmDqL3iwLypqp2fhtQ+c/cxPVSUtRbAq82M10fbC90i2ZiNGrjGymHj4XusrmpSQgkTdb7jzWA==}
+
+  '@n8n/utils@2.6.1':
+    resolution: {integrity: sha512-cicZfAHxKTkYKt9XXO/RnFlVD9EjVNrmfOvaqNqsyVSVtbO3uY666qSxSRHINVrsr1ZdTezUg6T0XvKmjYM4Ag==}
 
   '@napi-rs/wasm-runtime@1.2.4':
     resolution: {integrity: sha512-AJxoUD2/15ESHbvpcyjU274nsAPLuOtPHCk0vKJM5pj//Fg/B1FXNWjPnXTT9PymCYYiHo4zPj0ZomXBKhoy7g==}
@@ -3631,17 +3631,18 @@ snapshots:
 
   '@marijn/find-cluster-break@1.0.4': {}
 
-  '@n8n/constants@0.46.0': {}
-
   '@n8n/constants@1.3.0': {}
+
+  '@n8n/constants@1.5.0': {}
 
   '@n8n/errors@1.3.0':
     dependencies:
       callsites: 3.1.0
 
-  '@n8n/eslint-plugin-community-nodes@0.42.0(eslint@10.16.0(supports-color@8.1.1))(n8n-workflow@3.3.0(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)(zod@3.25.76))(supports-color@8.1.1)(typescript@6.0.3)':
+  '@n8n/eslint-plugin-community-nodes@1.6.1(eslint@10.16.0(supports-color@8.1.1))(n8n-workflow@3.3.0(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)(zod@3.25.76))(supports-color@8.1.1)(typescript@6.0.3)':
     dependencies:
-      '@n8n/utils': 1.57.0
+      '@n8n/constants': 1.5.0
+      '@n8n/utils': 2.6.1
       '@typescript-eslint/typescript-estree': 8.70.0(supports-color@8.1.1)(typescript@6.0.3)
       '@typescript-eslint/utils': 8.70.0(eslint@10.16.0(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.3)
       change-case: 5.4.4
@@ -3682,16 +3683,16 @@ snapshots:
       esprima-next: 5.8.4
       recast: 0.22.0
 
-  '@n8n/utils@1.57.0':
+  '@n8n/utils@2.3.0':
     dependencies:
-      '@n8n/constants': 0.46.0
+      '@n8n/constants': 1.3.0
       jssha: 3.3.1
       nanoid: 6.0.2
       semver: 7.7.3
 
-  '@n8n/utils@2.3.0':
+  '@n8n/utils@2.6.1':
     dependencies:
-      '@n8n/constants': 1.3.0
+      '@n8n/constants': 1.5.0
       jssha: 3.3.1
       nanoid: 6.0.2
       semver: 7.7.3
