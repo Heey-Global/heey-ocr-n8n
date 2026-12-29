@@ -12,45 +12,37 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions: {}
+
 concurrency:
   group: release
   cancel-in-progress: false  # Never cancel — let a running release finish
 
 jobs:
-  release-please:
-    name: Release Please
-    runs-on: ubuntu-latest
+  release:
     permissions:
       contents: write
       issues: write
       pull-requests: write
-    outputs:
-      release_created: ${{ steps.rp.outputs.release_created }}
-      tag_name: ${{ steps.rp.outputs.tag_name }}
-      version: ${{ steps.rp.outputs.version }}
-
-    steps:
-      - uses: googleapis/release-please-action@v5
-        id: rp
-        with:
-          # GITHUB_TOKEN so release-please's API commits are signed by GitHub,
-          # as required by the org's required_signatures ruleset.
-          token: ${{ secrets.GITHUB_TOKEN }}
-          config-file: release-please-config.json
-          manifest-file: .release-please-manifest.json
+    uses: Heey-Global/.github/.github/workflows/release-please.yml@ebc24abe8ebeae3d1096fb76eca187c3922d6de7 # v1.1.0
+    secrets:
+      RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
 
   refresh-release-pr:
     name: Rebuild dist on release PR
     runs-on: ubuntu-latest
-    needs: release-please
+    needs: release
     # Runs on every push to main while a release PR is open — not only when
     # release-please updated it — so dist/ also follows chore/refactor commits
     # that don't change the changelog.
-    if: needs.release-please.outputs.release_created != 'true'
+    if: needs.release.outputs.released != 'true'
     permissions:
-      contents: write
+      contents: read
       pull-requests: read
-      actions: write # gh workflow run ci.yml on the release branch
+    outputs:
+      branch: ${{ steps.find.outputs.branch }}
+      head: ${{ steps.merge.outputs.head }}
+      changed: ${{ steps.collect.outputs.changed }}
 
     steps:
       - name: Find open release PR
@@ -71,13 +63,14 @@ jobs:
           persist-credentials: false # commits go through the API, never git push
 
       - name: Merge current main locally
+        id: merge
         if: steps.find.outputs.branch
         run: |
           # The release branch may be based on an older main. Build dist/ from
           # what the squash merge will land: the branch merged with current main.
-          # This merge is never pushed; only the rebuilt dist/ is committed below,
+          # This merge is never pushed; only the rebuilt dist/ is committed later,
           # so conflicts (e.g. in dist/) can safely resolve to main's side.
-          echo "HEAD_OID=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          echo "head=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           git -c user.name=ci -c user.email=ci@localhost merge --no-edit -X theirs origin/main
 
       - uses: actions/setup-node@v7
@@ -96,36 +89,83 @@ jobs:
         if: steps.find.outputs.branch
         run: pnpm build
 
-      - name: Commit dist changes (signed, via API)
+      - name: Collect dist changes
+        id: collect
         if: steps.find.outputs.branch
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          BRANCH: ${{ steps.find.outputs.branch }}
+          HEAD_OID: ${{ steps.merge.outputs.head }}
         run: |
           git add -A dist
           if git diff --cached --quiet "$HEAD_OID" -- dist; then
             echo "dist/ is up to date"
             exit 0
           fi
-          # createCommitOnBranch commits are signed by GitHub, unlike a git push
-          # from the runner, so they pass the required_signatures ruleset.
           # File contents go through files, not argv, to stay clear of ARG_MAX.
-          : > /tmp/additions.jsonl
-          : > /tmp/deletions.jsonl
+          mkdir /tmp/dist-changes
+          : > /tmp/dist-changes/additions.jsonl
+          : > /tmp/dist-changes/deletions.jsonl
           while IFS=$'\t' read -r status path; do
             if [ "$status" = "D" ]; then
-              jq -cn --arg p "$path" '{path: $p}' >> /tmp/deletions.jsonl
+              jq -cn --arg p "$path" '{path: $p}' >> /tmp/dist-changes/deletions.jsonl
             else
               base64 -w0 "$path" > /tmp/content.b64
-              jq -cn --arg p "$path" --rawfile c /tmp/content.b64 '{path: $p, contents: $c}' >> /tmp/additions.jsonl
+              jq -cn --arg p "$path" --rawfile c /tmp/content.b64 '{path: $p, contents: $c}' >> /tmp/dist-changes/additions.jsonl
             fi
           done < <(git diff --cached --name-status --no-renames "$HEAD_OID" -- dist)
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v7
+        if: steps.collect.outputs.changed == 'true'
+        with:
+          name: dist-changes
+          path: /tmp/dist-changes/
+          retention-days: 1
+
+  commit-dist:
+    name: Commit dist to release PR
+    runs-on: ubuntu-latest
+    needs: refresh-release-pr
+    if: needs.refresh-release-pr.outputs.changed == 'true'
+    permissions: {}
+
+    # Separate from the build: this job holds the key of the release app, so it
+    # runs no project or dependency code and accepts nothing but files in dist/.
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist-changes
+          path: /tmp/dist-changes
+
+      # Commits by GITHUB_TOKEN would leave the release PR without its required
+      # checks; commits by the release app start them.
+      - name: Get a token of the release app
+        id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+
+      - name: Commit dist changes (signed, via API)
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          BRANCH: ${{ needs.refresh-release-pr.outputs.branch }}
+          HEAD_OID: ${{ needs.refresh-release-pr.outputs.head }}
+        run: |
+          cd /tmp/dist-changes
+          if ! jq -se 'all(.[]; .path | startswith("dist/") and (split("/") | index("..") | not))' \
+            additions.jsonl deletions.jsonl > /dev/null; then
+            echo "::error::The build returned changes outside dist/"
+            exit 1
+          fi
+          # createCommitOnBranch commits are signed by GitHub, unlike a git push
+          # from the runner, so they pass the required_signatures ruleset.
           jq -n \
             --arg repo "$GITHUB_REPOSITORY" \
             --arg branch "$BRANCH" \
             --arg head "$HEAD_OID" \
-            --slurpfile additions /tmp/additions.jsonl \
-            --slurpfile deletions /tmp/deletions.jsonl \
+            --slurpfile additions additions.jsonl \
+            --slurpfile deletions deletions.jsonl \
             '{
               query: "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }",
               variables: { input: {
@@ -137,30 +177,22 @@ jobs:
             }' > /tmp/commit.json
           gh api graphql --input /tmp/commit.json --jq '.data.createCommitOnBranch.commit.oid'
 
-      - name: Trigger CI on the release PR
-        # Also after a failed rebuild, so the PR still gets its required check.
-        if: always() && steps.find.outputs.branch
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          BRANCH: ${{ steps.find.outputs.branch }}
-        run: |
-          # PRs and commits created with GITHUB_TOKEN don't trigger `pull_request`
-          # CI, so the required status check would never appear. Dispatch it.
-          gh workflow run ci.yml --ref "$BRANCH"
-
   publish:
     name: Build & Publish to npm
     runs-on: ubuntu-latest
-    needs: release-please
-    if: needs.release-please.outputs.release_created == 'true'
+    needs: release
+    if: needs.release.outputs.released == 'true'
     permissions:
       contents: read
       id-token: write # for npm provenance
+    env:
+      RELEASE_TAG: ${{ fromJSON(needs.release.outputs.releases)[0].tag }}
+      RELEASE_VERSION: ${{ fromJSON(needs.release.outputs.releases)[0].version }}
 
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.release-please.outputs.tag_name }}
+          ref: ${{ env.RELEASE_TAG }}
 
       - uses: actions/setup-node@v7
         with:
@@ -175,8 +207,8 @@ jobs:
       - name: Verify package.json matches the release
         run: |
           actual=$(node -p 'require("./package.json").version')
-          if [ "$actual" != "${{ needs.release-please.outputs.version }}" ]; then
-            echo "::error::package.json is $actual, release is ${{ needs.release-please.outputs.version }}"
+          if [ "$actual" != "$RELEASE_VERSION" ]; then
+            echo "::error::package.json is $actual, release is $RELEASE_VERSION"
             exit 1
           fi
 
@@ -188,7 +220,7 @@ jobs:
           # Warn instead of failing: the tag already exists at this point, and
           # a stale committed dist/ doesn't change what gets published.
           if ! git diff --quiet -- dist || [ -n "$(git ls-files --others --exclude-standard dist)" ]; then
-            echo "::warning::dist/ at ${{ needs.release-please.outputs.tag_name }} differs from a fresh build; the refresh-release-pr job did not catch up before the merge."
+            echo "::warning::dist/ at $RELEASE_TAG differs from a fresh build; the refresh-release-pr job did not catch up before the merge."
             git status --short dist
           fi
 
