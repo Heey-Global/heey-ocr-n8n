@@ -12,45 +12,33 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions: {}
+
 concurrency:
   group: release
   cancel-in-progress: false  # Never cancel — let a running release finish
 
 jobs:
-  release-please:
-    name: Release Please
-    runs-on: ubuntu-latest
+  release:
     permissions:
       contents: write
       issues: write
       pull-requests: write
-    outputs:
-      release_created: ${{ steps.rp.outputs.release_created }}
-      tag_name: ${{ steps.rp.outputs.tag_name }}
-      version: ${{ steps.rp.outputs.version }}
-
-    steps:
-      - uses: googleapis/release-please-action@v5
-        id: rp
-        with:
-          # GITHUB_TOKEN so release-please's API commits are signed by GitHub,
-          # as required by the org's required_signatures ruleset.
-          token: ${{ secrets.GITHUB_TOKEN }}
-          config-file: release-please-config.json
-          manifest-file: .release-please-manifest.json
+    uses: Heey-Global/.github/.github/workflows/release-please.yml@ebc24abe8ebeae3d1096fb76eca187c3922d6de7 # v1.1.0
+    secrets:
+      RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
 
   refresh-release-pr:
     name: Rebuild dist on release PR
     runs-on: ubuntu-latest
-    needs: release-please
+    needs: release
     # Runs on every push to main while a release PR is open — not only when
     # release-please updated it — so dist/ also follows chore/refactor commits
     # that don't change the changelog.
-    if: needs.release-please.outputs.release_created != 'true'
+    if: needs.release.outputs.released != 'true'
     permissions:
-      contents: write
+      contents: read
       pull-requests: read
-      actions: write # gh workflow run ci.yml on the release branch
 
     steps:
       - name: Find open release PR
@@ -96,10 +84,22 @@ jobs:
         if: steps.find.outputs.branch
         run: pnpm build
 
+      # Commits by GITHUB_TOKEN would leave the release PR without its required
+      # checks; commits by the release app start them. Requested only after the
+      # install and build, so that no dependency script can read the token.
+      - name: Get a token of the release app
+        id: app
+        if: steps.find.outputs.branch
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+
       - name: Commit dist changes (signed, via API)
         if: steps.find.outputs.branch
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
           BRANCH: ${{ steps.find.outputs.branch }}
         run: |
           git add -A dist
@@ -137,30 +137,22 @@ jobs:
             }' > /tmp/commit.json
           gh api graphql --input /tmp/commit.json --jq '.data.createCommitOnBranch.commit.oid'
 
-      - name: Trigger CI on the release PR
-        # Also after a failed rebuild, so the PR still gets its required check.
-        if: always() && steps.find.outputs.branch
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          BRANCH: ${{ steps.find.outputs.branch }}
-        run: |
-          # PRs and commits created with GITHUB_TOKEN don't trigger `pull_request`
-          # CI, so the required status check would never appear. Dispatch it.
-          gh workflow run ci.yml --ref "$BRANCH"
-
   publish:
     name: Build & Publish to npm
     runs-on: ubuntu-latest
-    needs: release-please
-    if: needs.release-please.outputs.release_created == 'true'
+    needs: release
+    if: needs.release.outputs.released == 'true'
     permissions:
       contents: read
       id-token: write # for npm provenance
+    env:
+      RELEASE_TAG: ${{ fromJSON(needs.release.outputs.releases)[0].tag }}
+      RELEASE_VERSION: ${{ fromJSON(needs.release.outputs.releases)[0].version }}
 
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.release-please.outputs.tag_name }}
+          ref: ${{ env.RELEASE_TAG }}
 
       - uses: actions/setup-node@v7
         with:
@@ -175,8 +167,8 @@ jobs:
       - name: Verify package.json matches the release
         run: |
           actual=$(node -p 'require("./package.json").version')
-          if [ "$actual" != "${{ needs.release-please.outputs.version }}" ]; then
-            echo "::error::package.json is $actual, release is ${{ needs.release-please.outputs.version }}"
+          if [ "$actual" != "$RELEASE_VERSION" ]; then
+            echo "::error::package.json is $actual, release is $RELEASE_VERSION"
             exit 1
           fi
 
@@ -188,7 +180,7 @@ jobs:
           # Warn instead of failing: the tag already exists at this point, and
           # a stale committed dist/ doesn't change what gets published.
           if ! git diff --quiet -- dist || [ -n "$(git ls-files --others --exclude-standard dist)" ]; then
-            echo "::warning::dist/ at ${{ needs.release-please.outputs.tag_name }} differs from a fresh build; the refresh-release-pr job did not catch up before the merge."
+            echo "::warning::dist/ at $RELEASE_TAG differs from a fresh build; the refresh-release-pr job did not catch up before the merge."
             git status --short dist
           fi
 
