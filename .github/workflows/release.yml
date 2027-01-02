@@ -24,7 +24,7 @@ jobs:
       contents: write
       issues: write
       pull-requests: write
-    uses: Heey-Global/.github/.github/workflows/release-please.yml@ebc24abe8ebeae3d1096fb76eca187c3922d6de7 # v1.1.0
+    uses: Heey-Global/.github/.github/workflows/release-please.yml@763e1c62dc3a2134c028c8bdccca77be80eb5712 # v1.2.0
     secrets:
       RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
 

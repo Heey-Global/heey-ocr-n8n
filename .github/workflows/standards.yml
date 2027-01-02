@@ -21,6 +21,6 @@ jobs:
       contents: read
       issues: write
       pull-requests: write
-    uses: Heey-Global/.github/.github/workflows/standards.yml@ebc24abe8ebeae3d1096fb76eca187c3922d6de7 # v1.1.0
+    uses: Heey-Global/.github/.github/workflows/standards.yml@763e1c62dc3a2134c028c8bdccca77be80eb5712 # v1.2.0
     with:
       dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry-run }}
